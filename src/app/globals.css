@@ -1,0 +1,110 @@
+@import "tailwindcss";
+
+@theme inline {
+  --color-obsidian: #0a0a0c;
+  --color-umber: #141210;
+  --color-gold: #d4a373;
+  --color-ivory: #f4f1ea;
+  --color-amber-liquid: #b86b2b;
+  --color-warm-rim: #ffe4c4;
+
+  --font-serif: var(--font-cormorant), "Cormorant Garamond", Georgia, serif;
+  --font-sans: var(--font-inter), "Inter", system-ui, sans-serif;
+  --font-mono: var(--font-jetbrains), "JetBrains Mono", ui-monospace, monospace;
+}
+
+:root {
+  color-scheme: dark;
+  --bg-obsidian: #0a0a0c;
+  --bg-umber: #141210;
+  --accent-gold: #d4a373;
+  --text-ivory: #f4f1ea;
+  --liquid-amber: #b86b2b;
+}
+
+html,
+body {
+  background-color: var(--bg-obsidian);
+  color: var(--text-ivory);
+  min-height: 100%;
+  margin: 0;
+  padding: 0;
+  overflow-x: clip;
+  scrollbar-width: none;
+}
+
+html::-webkit-scrollbar,
+body::-webkit-scrollbar {
+  display: none;
+}
+
+/* Lenis smooth scrolling integration */
+html.lenis,
+html.lenis body {
+  height: auto;
+}
+
+.lenis.lenis-smooth {
+  scroll-behavior: auto !important;
+}
+
+.lenis.lenis-smooth [data-lenis-prevent] {
+  overscroll-behavior: contain;
+}
+
+.lenis.lenis-stopped {
+  overflow: hidden;
+}
+
+/* Subtle atmospheric studio backdrop */
+.studio-backdrop {
+  background:
+    radial-gradient(60% 48% at 50% 48%, rgba(184, 107, 43, 0.11) 0%, rgba(20, 18, 16, 0.45) 45%, rgba(10, 10, 12, 0) 78%),
+    radial-gradient(120% 80% at 50% 100%, rgba(20, 18, 16, 0.85) 0%, rgba(10, 10, 12, 1) 70%),
+    #0a0a0c;
+}
+
+.studio-vignette {
+  background: radial-gradient(
+    ellipse 78% 72% at 50% 50%,
+    rgba(10, 10, 12, 0) 42%,
+    rgba(10, 10, 12, 0.48) 78%,
+    rgba(10, 10, 12, 0.86) 100%
+  );
+}
+
+/* Ultra-subtle film grain overlay */
+.film-grain {
+  background-image: radial-gradient(rgba(244, 241, 234, 0.045) 0.5px, transparent 0.5px);
+  background-size: 4px 4px;
+  opacity: 0.35;
+}
+
+/* Luxury frosted glass panel */
+.glass-card {
+  background: rgba(14, 12, 10, 0.82);
+  backdrop-filter: blur(22px);
+  -webkit-backdrop-filter: blur(22px);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  box-shadow:
+    inset 0 1px 0 0 rgba(244, 241, 234, 0.08),
+    0 24px 60px -24px rgba(0, 0, 0, 0.92);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  body.has-custom-cursor,
+  body.has-custom-cursor * {
+    cursor: none !important;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

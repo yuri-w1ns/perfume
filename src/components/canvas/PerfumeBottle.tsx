@@ -11,7 +11,12 @@ import { useFrame } from "@react-three/fiber";
 import { MeshTransmissionMaterial } from "@react-three/drei";
 import * as THREE from "three";
 import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
-import { scrollStore, subscribeUI, type BottleVolume } from "@/lib/scrollStore";
+import {
+  EDITION_PALETTES,
+  scrollStore,
+  subscribeUI,
+  type BottleVolume,
+} from "@/lib/scrollStore";
 
 export interface PerfumeBottleHandle {
   rootGroup: THREE.Group | null;
@@ -74,6 +79,7 @@ const LIQUID_FRAGMENT_SHADER = /* glsl */ `
   uniform vec3 uBaseColor;
   uniform vec3 uMidColor;
   uniform vec3 uRimColor;
+  uniform vec3 uLightDir;
 
   varying vec3 vWorldNormal;
   varying vec3 vWorldPos;
@@ -83,14 +89,14 @@ const LIQUID_FRAGMENT_SHADER = /* glsl */ `
   void main() {
     vec3 N = normalize(vWorldNormal);
     vec3 V = normalize(cameraPosition - vWorldPos);
-    vec3 L = normalize(vec3(0.0, 0.35, -1.0)); // Strong warm backlight behind bottle
+    vec3 L = normalize(uLightDir);
     vec3 LSide = normalize(vec3(0.85, 0.5, 0.35));
 
     float fresnel = pow(1.0 - max(dot(N, V), 0.0), 2.4);
-    float backTrans = pow(clamp(dot(-V, L), 0.0, 1.0), 2.2);
+    float backTrans = pow(clamp(dot(-V, L), 0.0, 1.0), 1.8) + pow(clamp(dot(V, L), 0.0, 1.0), 3.0) * 0.35;
     float sideDiff = max(dot(N, LSide), 0.0);
 
-    // Subtle depth gradient: deep smoked mahogany at base -> warm honey amber near meniscus
+    // Subtle depth gradient: deep smoked base -> rich translucent midtone near meniscus
     float verticalGrad = smoothstep(0.0, 0.92, vHeightNorm);
     vec3 core = mix(uBaseColor, uMidColor, verticalGrad);
 
@@ -109,8 +115,9 @@ const LIQUID_FRAGMENT_SHADER = /* glsl */ `
     // Slight soft darkening right along bottom refraction edge
     color *= mix(0.65, 1.0, smoothstep(0.0, 0.14, vHeightNorm));
 
-    // Push peak highlights gently past bloom threshold in exploded view
-    gl_FragColor = vec4(color, 0.93);
+    // Clamp peak highlight so Bloom produces a soft luxury halo without flaring
+    color = min(color, vec3(1.22));
+    gl_FragColor = vec4(color, 1.0);
   }
 `;
 
@@ -420,6 +427,7 @@ const PerfumeBottle = forwardRef<PerfumeBottleHandle, PerfumeBottleProps>(
 
     const labelMeshMatRef = useRef<THREE.MeshStandardMaterial>(null);
     const engravingMatRef = useRef<THREE.MeshStandardMaterial>(null);
+    const baseGlowMatRef = useRef<THREE.MeshBasicMaterial>(null);
 
     // Smooth mutable animation values
     const morphRef = useRef({
@@ -470,12 +478,12 @@ const PerfumeBottle = forwardRef<PerfumeBottleHandle, PerfumeBottleProps>(
       };
     }, []);
 
-    // Custom liquid GLSL ShaderMaterial
+    // Custom liquid GLSL ShaderMaterial (opaque core refracted cleanly by outer glass)
     const liquidMaterial = useMemo(() => {
       return new THREE.ShaderMaterial({
         vertexShader: LIQUID_VERTEX_SHADER,
         fragmentShader: LIQUID_FRAGMENT_SHADER,
-        transparent: true,
+        transparent: false,
         depthWrite: true,
         uniforms: {
           uTime: { value: 0 },
@@ -488,9 +496,21 @@ const PerfumeBottle = forwardRef<PerfumeBottleHandle, PerfumeBottleProps>(
           uBaseColor: { value: new THREE.Color("#361504") },
           uMidColor: { value: new THREE.Color("#B86B2B") },
           uRimColor: { value: new THREE.Color("#FFE0B0") },
+          uLightDir: { value: new THREE.Vector3(0, 0.35, -1) },
         },
       });
     }, []);
+
+    // Pre-allocated scratch objects for zero GC inside useFrame
+    const targetColors = useMemo(
+      () => ({
+        base: new THREE.Color("#361504"),
+        mid: new THREE.Color("#B86B2B"),
+        rim: new THREE.Color("#FFE0B0"),
+        lightDir: new THREE.Vector3(0, 0.35, -1),
+      }),
+      []
+    );
 
     // Procedural brushed metal textures (static)
     const brassTextures = useMemo(() => createBrushedBrassTextures(), []);
@@ -627,6 +647,37 @@ const PerfumeBottle = forwardRef<PerfumeBottleHandle, PerfumeBottleProps>(
       liquidMaterial.uniforms.uTiltX.value = m.tiltX;
       liquidMaterial.uniforms.uTiltZ.value = m.tiltZ;
 
+      // Live edition color morphing for Act VIII Eclipse collection preview
+      const palette = EDITION_PALETTES[scrollStore.previewEdition];
+      const colorAlpha = 1 - Math.exp(-8.5 * d);
+      targetColors.base.set(palette.base);
+      targetColors.mid.set(palette.mid);
+      targetColors.rim.set(palette.rim);
+      (liquidMaterial.uniforms.uBaseColor.value as THREE.Color).lerp(
+        targetColors.base,
+        colorAlpha
+      );
+      (liquidMaterial.uniforms.uMidColor.value as THREE.Color).lerp(
+        targetColors.mid,
+        colorAlpha
+      );
+      (liquidMaterial.uniforms.uRimColor.value as THREE.Color).lerp(
+        targetColors.rim,
+        colorAlpha
+      );
+      if (baseGlowMatRef.current) {
+        baseGlowMatRef.current.color.lerp(targetColors.mid, colorAlpha);
+      }
+
+      // Keep backlit glow oriented opposite the active camera (incl. 165° Act VI silhouette)
+      targetColors.lightDir
+        .set(-state.camera.position.x, 0.35, -state.camera.position.z)
+        .normalize();
+      (liquidMaterial.uniforms.uLightDir.value as THREE.Vector3).lerp(
+        targetColors.lightDir,
+        1 - Math.exp(-5.0 * d)
+      );
+
       if (liquidMeshRef.current) {
         liquidMeshRef.current.scale.set(1, m.liquidScaleY, 1);
         liquidMeshRef.current.position.y = -0.04 - (1 - m.liquidScaleY) * 0.72;
@@ -653,10 +704,11 @@ const PerfumeBottle = forwardRef<PerfumeBottleHandle, PerfumeBottleProps>(
             />
           </mesh>
 
-          {/* Subtle golden base bounce gleam inside thick crystal bottom */}
+          {/* Subtle edition-tinted base bounce gleam inside thick crystal bottom */}
           <mesh position={[0, -1.14, 0]} rotation={[-Math.PI / 2, 0, 0]}>
             <planeGeometry args={[1.22, 0.48]} />
             <meshBasicMaterial
+              ref={baseGlowMatRef}
               color="#B86B2B"
               transparent
               opacity={0.28}
@@ -719,7 +771,7 @@ const PerfumeBottle = forwardRef<PerfumeBottleHandle, PerfumeBottleProps>(
               temporalDistortion={0}
               clearcoat={1}
               clearcoatRoughness={0.03}
-              attenuationColor="#FFF4E4"
+              attenuationColor="#FFFFFF"
               attenuationDistance={3.2}
               backside={false}
               color="#FFFFFF"

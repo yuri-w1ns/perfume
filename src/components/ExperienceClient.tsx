@@ -24,6 +24,7 @@ export default function ExperienceClient() {
   const spacerRef = useRef<HTMLDivElement>(null);
   const lenisRef = useRef<Lenis | null>(null);
   const [isFinale, setIsFinale] = useState(false);
+  const [menuOpen, setMenuOpen] = useState(false);
 
   useEffect(() => {
     const touchQuery = window.matchMedia("(pointer: coarse)");
@@ -86,6 +87,14 @@ export default function ExperienceClient() {
 
     const unsubscribeUI = subscribeUI(() => {
       setIsFinale(scrollStore.isFinaleInteractive);
+      setMenuOpen(scrollStore.menuOpen);
+      if (lenisRef.current) {
+        if (scrollStore.menuOpen) {
+          lenisRef.current.stop();
+        } else {
+          lenisRef.current.start();
+        }
+      }
     });
 
     return () => {
@@ -104,10 +113,15 @@ export default function ExperienceClient() {
   const handleJumpToProgress = useCallback((targetProgress: number) => {
     const spacer = spacerRef.current;
     if (!spacer) return;
+    const clamped = Math.max(0, Math.min(1, targetProgress));
     const maxScroll = Math.max(0, spacer.scrollHeight - window.innerHeight);
-    const targetY = maxScroll * Math.max(0, Math.min(1, targetProgress));
+    const targetY = maxScroll * clamped;
+    const isLongRewind = clamped === 0 && scrollStore.progress > 0.75;
     if (lenisRef.current) {
-      lenisRef.current.scrollTo(targetY, { duration: scrollStore.reducedMotion ? 0 : 1.15 });
+      lenisRef.current.start();
+      lenisRef.current.scrollTo(targetY, {
+        duration: scrollStore.reducedMotion ? 0 : isLongRewind ? 1.8 : 1.15,
+      });
     } else {
       window.scrollTo({ top: targetY, behavior: "smooth" });
     }
@@ -127,14 +141,14 @@ export default function ExperienceClient() {
       {/* Transparent WebGL R3F Canvas layered in front of giant Hero wordmark (z-10) */}
       <div
         className={`fixed inset-0 z-20 ${
-          isFinale ? "pointer-events-auto" : "pointer-events-none"
+          isFinale && !menuOpen ? "pointer-events-auto" : "pointer-events-none"
         }`}
         data-cursor="drag"
       >
         <Scene />
       </div>
 
-      {/* Editorial UI, Header, Behind-Canvas Wordmark & Finale Configurator */}
+      {/* 8-Act Editorial UI, Header, HUD, Configurator, Eclipse Footer & Index Drawer */}
       <Overlay onJumpToProgress={handleJumpToProgress} />
 
       {/* Minimal Preloader gate */}
@@ -143,8 +157,8 @@ export default function ExperienceClient() {
       {/* Custom Cursor (desktop fine-pointer only) */}
       <CustomCursor />
 
-      {/* 520vh scroll choreography track */}
-      <div ref={spacerRef} className="relative z-0 h-[520vh] w-full pointer-events-none" />
+      {/* 860vh scroll choreography track for cinematic 8-act pacing */}
+      <div ref={spacerRef} className="relative z-0 h-[860vh] w-full pointer-events-none" />
     </main>
   );
 }

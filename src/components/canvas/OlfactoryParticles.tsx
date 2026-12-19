@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useRef, type RefObject } from "react";
 import { useFrame } from "@react-three/fiber";
 import * as THREE from "three";
-import { scrollStore } from "@/lib/scrollStore";
+import { EDITION_PALETTES, scrollStore } from "@/lib/scrollStore";
 import type { PerfumeBottleHandle } from "./PerfumeBottle";
 
 interface OlfactoryParticlesProps {
@@ -349,6 +349,7 @@ export default function OlfactoryParticles({
   const forwardVec = useMemo(() => new THREE.Vector3(), []);
   const rightVec = useMemo(() => new THREE.Vector3(), []);
   const upVec = useMemo(() => new THREE.Vector3(), []);
+  const moteTargetColor = useMemo(() => new THREE.Color("#FFE0B0"), []);
 
   useEffect(() => {
     return () => {
@@ -379,19 +380,25 @@ export default function OlfactoryParticles({
     const t = state.clock.elapsedTime;
     const motionScale = scrollStore.reducedMotion ? 0.12 : 1.0;
 
-    // 1. Update ambient motes shader
+    // 1. Update ambient motes shader + gentle edition color tint
     moteMaterial.uniforms.uTime.value = t * motionScale;
     moteMaterial.uniforms.uPixelRatio.value = state.gl.getPixelRatio();
     moteMaterial.uniforms.uOpacityScale.value = scrollStore.reducedMotion ? 0.45 : 1.0;
+    const moteTarget = moteTargetColor;
+    moteTarget.set(EDITION_PALETTES[scrollStore.previewEdition].rim);
+    (moteMaterial.uniforms.uColor.value as THREE.Color).lerp(
+      moteTarget,
+      1 - Math.exp(-4.0 * d)
+    );
 
     // 2. GPU-driven curl-noise smoke drift (zero CPU buffer uploads)
     smokeMaterial.uniforms.uTime.value = scrollStore.reducedMotion ? 0 : t;
     smokeMaterial.uniforms.uPixelRatio.value = state.gl.getPixelRatio();
 
-    // 3. Exploded-view olfactory ingredient cluster expansion
+    // 3. Act V Exploded-view olfactory ingredient cluster expansion
     const p = scrollStore.progress;
-    const expandIn = smoothRange(p, 0.36, 0.47);
-    const expandOut = 1.0 - smoothRange(p, 0.58, 0.67);
+    const expandIn = smoothRange(p, 0.45, 0.51);
+    const expandOut = 1.0 - smoothRange(p, 0.57, 0.62);
     const targetExpand = expandIn * expandOut;
     expandProgressRef.current = THREE.MathUtils.damp(
       expandProgressRef.current,
@@ -410,6 +417,8 @@ export default function OlfactoryParticles({
       group.visible = ex > 0.04;
       if (!group.visible) return;
 
+      const bottleX = bottleRef.current?.rootGroup?.position.x ?? 0;
+
       for (let i = 0; i < group.children.length; i++) {
         const child = group.children[i];
         const spec = specs[i];
@@ -418,7 +427,7 @@ export default function OlfactoryParticles({
         const radius = spec.radius * (0.28 + ex * 0.72);
         const bob = Math.sin(t * 1.15 + spec.phase) * 0.1 * motionScale;
         child.position.set(
-          Math.cos(orbit) * radius,
+          bottleX + Math.cos(orbit) * radius,
           spec.yOffset * ex + bob,
           Math.sin(orbit) * radius * 0.62
         );

@@ -46,9 +46,17 @@ export default function CustomCursor() {
       visible = false;
     };
 
-    const tick = () => {
-      ringX += (targetX - ringX) * 0.16;
-      ringY += (targetY - ringY) * 0.16;
+    let lastTime = performance.now();
+    let prevLabel = "__init__";
+    let prevVisible = false;
+
+    const tick = (now: number) => {
+      const dt = Math.min(0.05, Math.max(0.001, (now - lastTime) / 1000));
+      lastTime = now;
+      const alpha = 1 - Math.exp(-16 * dt);
+
+      ringX += (targetX - ringX) * alpha;
+      ringY += (targetY - ringY) * alpha;
 
       // Clear DRAG immediately upon scrolling out of Finale even without pointer movement
       const effectiveLabel =
@@ -56,30 +64,38 @@ export default function CustomCursor() {
           ? ""
           : activeLabel;
 
+      const isLabeled = effectiveLabel === "DRAG" || effectiveLabel === "SPRAY";
+      const labelChanged = effectiveLabel !== prevLabel;
+      const visChanged = visible !== prevVisible;
+
       if (dotRef.current) {
         dotRef.current.style.transform = `translate3d(${targetX - 3}px, ${targetY - 3}px, 0)`;
-        dotRef.current.style.opacity = visible ? (effectiveLabel && effectiveLabel !== "•" ? "0" : "1") : "0";
+        if (labelChanged || visChanged) {
+          dotRef.current.style.opacity = visible ? (isLabeled ? "0" : "1") : "0";
+        }
       }
 
       if (ringRef.current) {
-        const isLabeled = effectiveLabel === "DRAG" || effectiveLabel === "SPRAY";
         const scale = isLabeled ? 1.55 : effectiveLabel === "•" ? 1.2 : 1;
         ringRef.current.style.transform = `translate3d(${ringX - 18}px, ${ringY - 18}px, 0) scale(${scale})`;
-        ringRef.current.style.opacity = visible ? "1" : "0";
-        ringRef.current.style.borderColor = isLabeled
-          ? "rgba(212, 163, 115, 0.85)"
-          : "rgba(244, 241, 234, 0.35)";
-        ringRef.current.style.backgroundColor = isLabeled
-          ? "rgba(10, 10, 12, 0.72)"
-          : "transparent";
+        if (labelChanged || visChanged) {
+          ringRef.current.style.opacity = visible ? "1" : "0";
+          ringRef.current.style.borderColor = isLabeled
+            ? "rgba(212, 163, 115, 0.85)"
+            : "rgba(244, 241, 234, 0.35)";
+          ringRef.current.style.backgroundColor = isLabeled
+            ? "rgba(10, 10, 12, 0.72)"
+            : "transparent";
+        }
       }
 
-      if (labelRef.current) {
-        const isLabeled = effectiveLabel === "DRAG" || effectiveLabel === "SPRAY";
+      if (labelRef.current && labelChanged) {
         labelRef.current.textContent = isLabeled ? effectiveLabel : "";
         labelRef.current.style.opacity = isLabeled ? "1" : "0";
       }
 
+      prevLabel = effectiveLabel;
+      prevVisible = visible;
       rafId = window.requestAnimationFrame(tick);
     };
 

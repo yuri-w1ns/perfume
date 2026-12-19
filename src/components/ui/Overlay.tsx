@@ -116,9 +116,15 @@ export default function Overlay({ onJumpToProgress }: OverlayProps) {
 
   useEffect(() => {
     let rafId = 0;
+    let lastProgress = -1;
 
     const updatePanels = () => {
       const p = scrollStore.progress;
+      if (Math.abs(p - lastProgress) < 0.00015) {
+        rafId = window.requestAnimationFrame(updatePanels);
+        return;
+      }
+      lastProgress = p;
 
       // Vertical right progress line
       if (progressBarRef.current) {
@@ -127,12 +133,15 @@ export default function Overlay({ onJumpToProgress }: OverlayProps) {
 
       // Giant behind-canvas Hero wordmark
       const heroOp = 1 - Math.min(1, Math.max(0, (p - 0.04) / 0.14));
+      const heroVis = heroOp > 0.004 ? "visible" : "hidden";
       if (heroWordmarkRef.current) {
         heroWordmarkRef.current.style.opacity = String(heroOp);
+        heroWordmarkRef.current.style.visibility = heroVis;
         heroWordmarkRef.current.style.transform = `translate3d(0, ${-p * 120}px, 0) scale(${1 + p * 0.08})`;
       }
       if (heroMetaRef.current) {
         heroMetaRef.current.style.opacity = String(heroOp);
+        heroMetaRef.current.style.visibility = heroVis;
         heroMetaRef.current.style.transform = `translate3d(0, ${-p * 40}px, 0)`;
       }
 
@@ -140,6 +149,7 @@ export default function Overlay({ onJumpToProgress }: OverlayProps) {
       const storyOp = bandOpacity(p, 0.16, 0.24, 0.34, 0.41);
       if (storyRef.current) {
         storyRef.current.style.opacity = String(storyOp);
+        storyRef.current.style.visibility = storyOp > 0.004 ? "visible" : "hidden";
         storyRef.current.style.transform = `translate3d(0, ${(1 - storyOp) * 24}px, 0)`;
       }
       if (storyCardRef.current) {
@@ -150,6 +160,7 @@ export default function Overlay({ onJumpToProgress }: OverlayProps) {
       const pyrOp = bandOpacity(p, 0.38, 0.44, 0.59, 0.66);
       if (pyramidRef.current) {
         pyramidRef.current.style.opacity = String(pyrOp);
+        pyramidRef.current.style.visibility = pyrOp > 0.004 ? "visible" : "hidden";
         pyramidRef.current.style.transform = `translate3d(0, ${(1 - pyrOp) * 18}px, 0)`;
       }
       if (pyramidTopRef.current) {
@@ -169,6 +180,7 @@ export default function Overlay({ onJumpToProgress }: OverlayProps) {
       const benOp = bandOpacity(p, 0.67, 0.72, 0.79, 0.84);
       if (benefitsRef.current) {
         benefitsRef.current.style.opacity = String(benOp);
+        benefitsRef.current.style.visibility = benOp > 0.004 ? "visible" : "hidden";
         benefitsRef.current.style.transform = `translate3d(0, ${(1 - benOp) * 22}px, 0)`;
       }
       if (benefitsCardRef.current) {
@@ -179,6 +191,7 @@ export default function Overlay({ onJumpToProgress }: OverlayProps) {
       const finOp = Math.min(1, Math.max(0, (p - 0.82) / 0.08));
       if (finaleRef.current) {
         finaleRef.current.style.opacity = String(finOp);
+        finaleRef.current.style.visibility = finOp > 0.004 ? "visible" : "hidden";
         finaleRef.current.style.transform = `translate3d(0, ${(1 - finOp) * 20}px, 0)`;
       }
       if (finaleCardRef.current) {

@@ -74,6 +74,43 @@ const MIST_FRAG = /* glsl */ `
   }
 `;
 
+const SMOKE_VERT = /* glsl */ `
+  attribute float aPhase;
+  attribute float aSpeed;
+  attribute float aBaseX;
+  uniform float uTime;
+  uniform float uPixelRatio;
+  uniform float uPointSize;
+  varying float vFade;
+
+  void main() {
+    float span = 4.1;
+    float y = mod(position.y + uTime * aSpeed + 1.9, span) - 1.9;
+    float x = aBaseX + sin(uTime * 0.25 + aPhase + y * 0.8) * 0.35;
+    vec3 p = vec3(x, y, position.z);
+
+    float normY = (y + 1.9) / span;
+    vFade = smoothstep(0.0, 0.2, normY) * smoothstep(1.0, 0.72, normY);
+
+    vec4 mvPos = modelViewMatrix * vec4(p, 1.0);
+    gl_Position = projectionMatrix * mvPos;
+    gl_PointSize = clamp(uPointSize * uPixelRatio * (38.0 / max(-mvPos.z, 1.0)), 16.0, 260.0);
+  }
+`;
+
+const SMOKE_FRAG = /* glsl */ `
+  uniform sampler2D uMap;
+  uniform float uOpacity;
+  varying float vFade;
+
+  void main() {
+    vec4 tex = texture2D(uMap, gl_PointCoord);
+    float a = tex.a * uOpacity * vFade;
+    if (a <= 0.004) discard;
+    gl_FragColor = vec4(tex.rgb, a);
+  }
+`;
+
 function createSmokeTexture(): THREE.CanvasTexture {
   const size = 128;
   const canvas = document.createElement("canvas");
@@ -128,13 +165,12 @@ export default function OlfactoryParticles({
   isMobile,
 }: OlfactoryParticlesProps) {
   const moteCount = isMobile ? 36 : 150;
-  const smokeCount = isMobile ? 8 : 22;
+  const smokeCount = isMobile ? 6 : 14;
   const mistCount = isMobile ? 80 : 400;
 
   const topGroupRef = useRef<THREE.Group>(null);
   const heartGroupRef = useRef<THREE.Group>(null);
   const baseGroupRef = useRef<THREE.Group>(null);
-  const smokeRef = useRef<THREE.Points>(null);
 
   const expandProgressRef = useRef(0);
   const lastSprayCountRef = useRef(0);
@@ -179,29 +215,52 @@ export default function OlfactoryParticles({
     return { moteGeometry: geo, moteMaterial: mat };
   }, [moteCount]);
 
-  // Curl-noise smoke puffs behind bottle
-  const { smokeGeometry, smokeTexture, smokeSeeds } = useMemo(() => {
+  // GPU-animated curl-noise smoke puffs behind bottle (zero per-frame CPU uploads)
+  const { smokeGeometry, smokeTexture, smokeMaterial } = useMemo(() => {
     const rng = seededRandom(709);
     const positions = new Float32Array(smokeCount * 3);
-    const seeds = new Float32Array(smokeCount * 3);
+    const phases = new Float32Array(smokeCount);
+    const speeds = new Float32Array(smokeCount);
+    const baseXs = new Float32Array(smokeCount);
 
     for (let i = 0; i < smokeCount; i++) {
-      positions[i * 3] = (rng() - 0.5) * 4.4;
+      const bx = (rng() - 0.5) * 4.2;
+      positions[i * 3] = bx;
       positions[i * 3 + 1] = (rng() - 0.5) * 3.6;
       positions[i * 3 + 2] = -1.2 - rng() * 2.2;
-      seeds[i * 3] = rng() * Math.PI * 2;
-      seeds[i * 3 + 1] = 0.14 + rng() * 0.18;
-      seeds[i * 3 + 2] = positions[i * 3];
+      phases[i] = rng() * Math.PI * 2;
+      speeds[i] = 0.14 + rng() * 0.16;
+      baseXs[i] = bx;
     }
 
     const geo = new THREE.BufferGeometry();
     geo.setAttribute("position", new THREE.BufferAttribute(positions, 3));
+    geo.setAttribute("aPhase", new THREE.BufferAttribute(phases, 1));
+    geo.setAttribute("aSpeed", new THREE.BufferAttribute(speeds, 1));
+    geo.setAttribute("aBaseX", new THREE.BufferAttribute(baseXs, 1));
+
+    const tex = createSmokeTexture();
+    const mat = new THREE.ShaderMaterial({
+      vertexShader: SMOKE_VERT,
+      fragmentShader: SMOKE_FRAG,
+      transparent: true,
+      depthWrite: false,
+      blending: THREE.NormalBlending,
+      uniforms: {
+        uTime: { value: 0 },
+        uPixelRatio: { value: 1 },
+        uPointSize: { value: isMobile ? 15.0 : 18.0 },
+        uOpacity: { value: 0.34 },
+        uMap: { value: tex },
+      },
+    });
+
     return {
       smokeGeometry: geo,
-      smokeTexture: createSmokeTexture(),
-      smokeSeeds: seeds,
+      smokeTexture: tex,
+      smokeMaterial: mat,
     };
-  }, [smokeCount]);
+  }, [smokeCount, isMobile]);
 
   // Atomized spray mist cone burst pool
   const { mistGeometry, mistMaterial, mistVel, mistAge, mistLife } = useMemo(() => {
@@ -297,6 +356,7 @@ export default function OlfactoryParticles({
       moteMaterial.dispose();
       smokeGeometry.dispose();
       smokeTexture.dispose();
+      smokeMaterial.dispose();
       mistGeometry.dispose();
       mistMaterial.dispose();
       sharedGeos.shard.dispose();
@@ -308,6 +368,7 @@ export default function OlfactoryParticles({
     moteMaterial,
     smokeGeometry,
     smokeTexture,
+    smokeMaterial,
     mistGeometry,
     mistMaterial,
     sharedGeos,
@@ -323,20 +384,9 @@ export default function OlfactoryParticles({
     moteMaterial.uniforms.uPixelRatio.value = state.gl.getPixelRatio();
     moteMaterial.uniforms.uOpacityScale.value = scrollStore.reducedMotion ? 0.45 : 1.0;
 
-    // 2. Soft curl-noise smoke drift
-    if (smokeRef.current && !scrollStore.reducedMotion) {
-      const posAttr = smokeGeometry.attributes.position as THREE.BufferAttribute;
-      for (let i = 0; i < smokeCount; i++) {
-        const phase = smokeSeeds[i * 3];
-        const speed = smokeSeeds[i * 3 + 1];
-        const baseX = smokeSeeds[i * 3 + 2];
-        let y = posAttr.getY(i) + d * speed;
-        if (y > 2.2) y = -1.9;
-        const x = baseX + Math.sin(t * 0.25 + phase + y * 0.8) * 0.35;
-        posAttr.setXY(i, x, y);
-      }
-      posAttr.needsUpdate = true;
-    }
+    // 2. GPU-driven curl-noise smoke drift (zero CPU buffer uploads)
+    smokeMaterial.uniforms.uTime.value = scrollStore.reducedMotion ? 0 : t;
+    smokeMaterial.uniforms.uPixelRatio.value = state.gl.getPixelRatio();
 
     // 3. Exploded-view olfactory ingredient cluster expansion
     const p = scrollStore.progress;
@@ -491,17 +541,12 @@ export default function OlfactoryParticles({
       {/* Ambient gold dust motes */}
       <points geometry={moteGeometry} material={moteMaterial} frustumCulled={false} />
 
-      {/* Subtle smoked-hinoki curl smoke puffs */}
-      <points ref={smokeRef} geometry={smokeGeometry} frustumCulled={false}>
-        <pointsMaterial
-          map={smokeTexture}
-          size={isMobile ? 2.4 : 2.9}
-          transparent
-          opacity={0.34}
-          depthWrite={false}
-          blending={THREE.NormalBlending}
-        />
-      </points>
+      {/* Subtle smoked-hinoki curl smoke puffs (GPU shader) */}
+      <points
+        geometry={smokeGeometry}
+        material={smokeMaterial}
+        frustumCulled={false}
+      />
 
       {/* Atomized spray mist cone burst */}
       <points geometry={mistGeometry} material={mistMaterial} frustumCulled={false} />

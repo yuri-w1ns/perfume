@@ -128,6 +128,8 @@ function BasaltPodium() {
         scale={7.2}
         blur={2.4}
         far={3.5}
+        frames={1}
+        resolution={256}
         color="#040302"
       />
     </group>
@@ -135,11 +137,52 @@ function BasaltPodium() {
 }
 
 interface SceneRigProps {
-  highQuality: boolean;
   isMobile: boolean;
 }
 
-function SceneRig({ highQuality, isMobile }: SceneRigProps) {
+interface KeyframePose {
+  p: number;
+  camX: number;
+  camY: number;
+  camZ: number;
+  lookX: number;
+  lookY: number;
+  offsetX: number;
+}
+
+function samplePose(
+  keyframes: KeyframePose[],
+  progress: number,
+  out: KeyframePose
+): void {
+  if (progress <= keyframes[0].p) {
+    Object.assign(out, keyframes[0]);
+    return;
+  }
+  const last = keyframes[keyframes.length - 1];
+  if (progress >= last.p) {
+    Object.assign(out, last);
+    return;
+  }
+  for (let i = 0; i < keyframes.length - 1; i++) {
+    const a = keyframes[i];
+    const b = keyframes[i + 1];
+    if (progress >= a.p && progress <= b.p) {
+      const raw = (progress - a.p) / Math.max(b.p - a.p, 0.0001);
+      const t = raw * raw * (3 - 2 * raw);
+      out.p = progress;
+      out.camX = THREE.MathUtils.lerp(a.camX, b.camX, t);
+      out.camY = THREE.MathUtils.lerp(a.camY, b.camY, t);
+      out.camZ = THREE.MathUtils.lerp(a.camZ, b.camZ, t);
+      out.lookX = THREE.MathUtils.lerp(a.lookX, b.lookX, t);
+      out.lookY = THREE.MathUtils.lerp(a.lookY, b.lookY, t);
+      out.offsetX = THREE.MathUtils.lerp(a.offsetX, b.offsetX, t);
+      return;
+    }
+  }
+}
+
+function SceneRig({ isMobile }: SceneRigProps) {
   const bottleRef = useRef<PerfumeBottleHandle | null>(null);
   const controlsRef = useRef<OrbitControlsImpl | null>(null);
   const podiumGroupRef = useRef<THREE.Group>(null);
@@ -149,7 +192,17 @@ function SceneRig({ highQuality, isMobile }: SceneRigProps) {
   const targetCamPos = useMemo(() => new THREE.Vector3(0, -0.15, 6.2), []);
   const targetLookAt = useMemo(() => new THREE.Vector3(0, 0.12, 0), []);
   const currentLookAt = useMemo(() => new THREE.Vector3(0, 0.12, 0), []);
+  const sampledPoseRef = useRef<KeyframePose>({
+    p: 0,
+    camX: 0,
+    camY: -0.18,
+    camZ: 6.2,
+    lookX: 0,
+    lookY: 0.14,
+    offsetX: 0,
+  });
   const prevFinaleRef = useRef(false);
+  const userOrbitingRef = useRef(false);
 
   const animRef = useRef({
     capLift: 0,
@@ -201,43 +254,48 @@ function SceneRig({ highQuality, isMobile }: SceneRigProps) {
       }
     }
 
-    // Phase weights (0..1)
+    // Phase weights (0..1) for exploded parts, glow, and parallax
     const storyIn = smoothRange(p, 0.16, 0.30);
     const explodeIn = smoothRange(p, 0.36, 0.48);
     const reassembleIn = smoothRange(p, 0.60, 0.71);
     const finaleIn = smoothRange(p, 0.80, 0.90);
-
-    // Explode amount peaks during 0.48..0.60 and smoothly reassembles before Benefits (0.76)
     const explodeAmount = explodeIn * (1.0 - reassembleIn);
 
-    // Horizontal stage offset on desktop so text & cards NEVER overlap the bottle
     const desktopShift = !isNarrow && !isTablet;
-    let goalOffsetX = 0;
-    let goalOffsetY = 0;
+    const finaleTargetY = desktopShift ? 0.18 : isTablet ? -0.58 : -0.78;
+    const finaleCamZ = isTablet ? 9.6 : isNarrow ? 8.3 : 6.7;
 
-    if (desktopShift) {
-      // Brand story: bottle sits on left third
-      goalOffsetX = -1.25 * storyIn * (1.0 - explodeIn);
-      // Exploded View: shift right so floating hinoki blocks stay clear of left pyramid readouts
-      goalOffsetX += 0.85 * explodeAmount;
-      // Benefits (0.68..0.84): keep bottle centered-left cleanly away from cards
-      goalOffsetX += -0.65 * reassembleIn * (1.0 - finaleIn);
-      // Finale: bottle sits cleanly left of right-side Configurator
-      goalOffsetX += -1.05 * finaleIn;
-    } else {
-      goalOffsetY = 0;
-    }
+    // Unified continuous 5-phase camera & stage curve (eliminates abrupt jumps)
+    const keyframes: KeyframePose[] = desktopShift
+      ? [
+          { p: 0.0, camX: 0.0, camY: -0.18, camZ: 6.2, lookX: 0.0, lookY: 0.14, offsetX: 0.0 },
+          { p: 0.28, camX: 0.65, camY: 0.1, camZ: 6.55, lookX: -0.35, lookY: 0.14, offsetX: -1.25 },
+          { p: 0.52, camX: 2.25, camY: 1.32, camZ: 8.45, lookX: 0.0, lookY: 0.7, offsetX: 0.85 },
+          { p: 0.74, camX: -0.45, camY: 0.04, camZ: 6.92, lookX: 0.0, lookY: 0.14, offsetX: -0.65 },
+          { p: 0.9, camX: -0.45, camY: 0.34, camZ: finaleCamZ, lookX: 0.0, lookY: finaleTargetY, offsetX: -1.05 },
+        ]
+      : [
+          { p: 0.0, camX: 0.0, camY: -0.18, camZ: 6.2, lookX: 0.0, lookY: 0.14, offsetX: 0.0 },
+          { p: 0.28, camX: 0.45, camY: 0.08, camZ: 6.55, lookX: 0.0, lookY: 0.14, offsetX: 0.0 },
+          { p: 0.52, camX: 1.95, camY: 1.25, camZ: 8.45, lookX: 0.0, lookY: 0.68, offsetX: 0.0 },
+          { p: 0.74, camX: -0.35, camY: 0.06, camZ: 7.05, lookX: 0.0, lookY: 0.14, offsetX: 0.0 },
+          { p: 0.9, camX: 0.0, camY: -0.05, camZ: finaleCamZ, lookX: 0.0, lookY: finaleTargetY, offsetX: 0.0 },
+        ];
 
+    const pose = sampledPoseRef.current;
+    samplePose(keyframes, p, pose);
+
+    const dampK = 7.5;
     animRef.current.rootOffsetX = THREE.MathUtils.damp(
       animRef.current.rootOffsetX,
-      goalOffsetX,
-      3.8,
+      pose.offsetX,
+      dampK,
       d
     );
     animRef.current.rootOffsetY = THREE.MathUtils.damp(
       animRef.current.rootOffsetY,
-      goalOffsetY,
-      3.8,
+      0,
+      dampK,
       d
     );
 
@@ -263,30 +321,29 @@ function SceneRig({ highQuality, isMobile }: SceneRigProps) {
     animRef.current.capLift = THREE.MathUtils.damp(
       animRef.current.capLift,
       desiredCapLift,
-      desiredCapLift < animRef.current.capLift ? 8.5 : 5.8,
+      desiredCapLift < animRef.current.capLift ? 8.5 : 6.2,
       d
     );
     animRef.current.atomizerLift = THREE.MathUtils.damp(
       animRef.current.atomizerLift,
       desiredAtomizerLift,
-      desiredAtomizerLift < animRef.current.atomizerLift ? 8.5 : 5.5,
+      desiredAtomizerLift < animRef.current.atomizerLift ? 8.5 : 6.0,
       d
     );
 
     if (bottle?.capGroup) {
       bottle.capGroup.position.y = 1.28 - shoulderDrop + animRef.current.capLift;
       bottle.capGroup.rotation.y = animRef.current.capLift * 0.35;
-      // Gently drift cap slightly right/back when removed manually for spraying
       bottle.capGroup.position.x = THREE.MathUtils.damp(
         bottle.capGroup.position.x,
         scrollStore.capRemoved && explodeAmount < 0.2 ? 0.56 : 0,
-        4.6,
+        5.5,
         d
       );
       bottle.capGroup.rotation.z = THREE.MathUtils.damp(
         bottle.capGroup.rotation.z,
         scrollStore.capRemoved && explodeAmount < 0.2 ? -0.18 : 0,
-        4.6,
+        5.5,
         d
       );
     }
@@ -299,7 +356,7 @@ function SceneRig({ highQuality, isMobile }: SceneRigProps) {
     animRef.current.liquidGlow = THREE.MathUtils.damp(
       animRef.current.liquidGlow,
       1.0 + explodeAmount * 0.85,
-      4.0,
+      5.5,
       d
     );
     if (bottle?.liquidMaterial) {
@@ -324,13 +381,13 @@ function SceneRig({ highQuality, isMobile }: SceneRigProps) {
     animRef.current.bottleRotY = THREE.MathUtils.damp(
       animRef.current.bottleRotY,
       targetBottleRotY,
-      4.0,
+      6.0,
       d
     );
     animRef.current.bottleRotX = THREE.MathUtils.damp(
       animRef.current.bottleRotX,
       targetBottleRotX,
-      4.0,
+      6.0,
       d
     );
 
@@ -339,93 +396,59 @@ function SceneRig({ highQuality, isMobile }: SceneRigProps) {
       bottle.rootGroup.rotation.x = animRef.current.bottleRotX;
     }
 
-    // 5-Phase camera choreography when OrbitControls is NOT active
-    const finaleTargetY = desktopShift
-      ? 0.18
-      : isTablet
-        ? -0.58
-        : -0.78;
+    // Seamless Finale OrbitControls handoff: keep damping to pose until user starts dragging
     const inFinale = p >= 0.84;
+    if (!inFinale) {
+      userOrbitingRef.current = false;
+    }
     if (inFinale !== prevFinaleRef.current) {
       prevFinaleRef.current = inFinale;
       if (inFinale && controlsRef.current) {
-        controlsRef.current.target.set(
-          animRef.current.rootOffsetX,
-          finaleTargetY,
-          0
-        );
+        controlsRef.current.target.copy(currentLookAt);
         controlsRef.current.update();
       }
     }
 
-    if (!inFinale) {
-      // Base Hero low-angle frame
-      let camX = 0;
-      let camY = -0.18;
-      let camZ = 6.2;
-      let lookX = 0;
-      let lookY = 0.14;
-
-      // Story arc: camera moves right slightly, bottle rests on left
-      const sWeight = storyIn * (1.0 - explodeIn);
-      camX += 0.65 * sWeight;
-      camY += 0.28 * sWeight;
-      camZ += 0.35 * sWeight;
-      lookX += (desktopShift ? -0.35 : 0) * sWeight;
-
-      // Exploded View: 3/4 isometric elevated showcase with headroom for lifted cap
-      camX += 2.25 * explodeAmount;
-      camY += 1.5 * explodeAmount;
-      camZ += 2.25 * explodeAmount;
-      lookY += 0.56 * explodeAmount;
-
-      // Reassemble (Benefits): clean architectural front-three-quarter
-      const rWeight = reassembleIn * (1.0 - finaleIn);
-      camX += -0.45 * rWeight;
-      camY += 0.22 * rWeight;
-      camZ += 0.72 * rWeight;
-
-      // Transition toward Finale showcase pose before OrbitControls activates
-      const fBlend = smoothRange(p, 0.78, 0.84);
-      camX = THREE.MathUtils.lerp(camX, desktopShift ? -0.45 : 0.0, fBlend);
-      camY = THREE.MathUtils.lerp(camY, desktopShift ? 0.34 : -0.05, fBlend);
-      camZ = THREE.MathUtils.lerp(
-        camZ,
-        isTablet ? 9.6 : isNarrow ? 8.3 : 6.7,
-        fBlend
+    if (!inFinale || !userOrbitingRef.current) {
+      targetCamPos.set(pose.camX, pose.camY, pose.camZ * responsiveZFactor);
+      targetLookAt.set(
+        inFinale ? animRef.current.rootOffsetX : pose.lookX,
+        pose.lookY,
+        0
       );
-      lookY = THREE.MathUtils.lerp(lookY, finaleTargetY, fBlend);
 
-      targetCamPos.set(camX, camY, camZ * responsiveZFactor);
-      targetLookAt.set(lookX, lookY, 0);
+      camera.position.x = THREE.MathUtils.damp(camera.position.x, targetCamPos.x, dampK, d);
+      camera.position.y = THREE.MathUtils.damp(camera.position.y, targetCamPos.y, dampK, d);
+      camera.position.z = THREE.MathUtils.damp(camera.position.z, targetCamPos.z, dampK, d);
 
-      camera.position.x = THREE.MathUtils.damp(camera.position.x, targetCamPos.x, 3.6, d);
-      camera.position.y = THREE.MathUtils.damp(camera.position.y, targetCamPos.y, 3.6, d);
-      camera.position.z = THREE.MathUtils.damp(camera.position.z, targetCamPos.z, 3.6, d);
+      currentLookAt.x = THREE.MathUtils.damp(currentLookAt.x, targetLookAt.x, dampK, d);
+      currentLookAt.y = THREE.MathUtils.damp(currentLookAt.y, targetLookAt.y, dampK, d);
+      currentLookAt.z = THREE.MathUtils.damp(currentLookAt.z, targetLookAt.z, dampK, d);
 
-      currentLookAt.x = THREE.MathUtils.damp(currentLookAt.x, targetLookAt.x, 4.0, d);
-      currentLookAt.y = THREE.MathUtils.damp(currentLookAt.y, targetLookAt.y, 4.0, d);
-      currentLookAt.z = THREE.MathUtils.damp(currentLookAt.z, targetLookAt.z, 4.0, d);
-      camera.lookAt(currentLookAt);
+      if (inFinale && controlsRef.current) {
+        controlsRef.current.target.copy(currentLookAt);
+        controlsRef.current.update();
+      } else {
+        camera.lookAt(currentLookAt);
+      }
     } else if (controlsRef.current) {
-      // Keep orbit target locked smoothly to bottle anchor in Finale
       controlsRef.current.target.x = THREE.MathUtils.damp(
         controlsRef.current.target.x,
         animRef.current.rootOffsetX,
-        4.2,
+        6.5,
         d
       );
       controlsRef.current.target.y = THREE.MathUtils.damp(
         controlsRef.current.target.y,
         finaleTargetY,
-        4.2,
+        6.5,
         d
       );
       controlsRef.current.update();
     }
 
     // Gentle velocity decay
-    scrollStore.velocity = THREE.MathUtils.damp(scrollStore.velocity, 0, 5.5, d);
+    scrollStore.velocity = THREE.MathUtils.damp(scrollStore.velocity, 0, 6.0, d);
   });
 
   return (
@@ -491,21 +514,28 @@ function SceneRig({ highQuality, isMobile }: SceneRigProps) {
       </group>
 
       {/* Procedural NOCTURNE №04 Flacon */}
-      <PerfumeBottle ref={bottleRef} highQuality={highQuality} />
+      <PerfumeBottle ref={bottleRef} />
 
       {/* Ambient dust motes, smoke wisps, ingredient clusters & mist cone */}
       <OlfactoryParticles bottleRef={bottleRef} isMobile={isMobile} />
 
       {/* Damped 360° OrbitControls enabled strictly inside Finale (0.84–1.00) */}
-      <FinaleOrbitControls controlsRef={controlsRef} />
+      <FinaleOrbitControls
+        controlsRef={controlsRef}
+        onUserStart={() => {
+          userOrbitingRef.current = true;
+        }}
+      />
     </>
   );
 }
 
 function FinaleOrbitControls({
   controlsRef,
+  onUserStart,
 }: {
   controlsRef: React.RefObject<OrbitControlsImpl | null>;
+  onUserStart: () => void;
 }) {
   const [enabled, setEnabled] = useState(scrollStore.isFinaleInteractive);
 
@@ -526,17 +556,21 @@ function FinaleOrbitControls({
       rotateSpeed={0.65}
       minPolarAngle={Math.PI * 0.2}
       maxPolarAngle={Math.PI * 0.54}
+      onStart={onUserStart}
     />
   );
 }
 
 export default function Scene() {
-  const [dpr, setDpr] = useState<[number, number]>([1, 2]);
-  const [highQuality, setHighQuality] = useState(true);
   const [isMobile, setIsMobile] = useState(false);
+  const [dpr, setDpr] = useState<[number, number]>([1, 1.5]);
 
   useEffect(() => {
-    const check = () => setIsMobile(window.innerWidth < 768);
+    const check = () => {
+      const mobile = window.innerWidth < 768;
+      setIsMobile(mobile);
+      setDpr((prev) => (prev[1] === 1 ? prev : mobile ? [1, 1.25] : [1, 1.5]));
+    };
     check();
     window.addEventListener("resize", check, { passive: true });
     return () => window.removeEventListener("resize", check);
@@ -559,18 +593,15 @@ export default function Scene() {
       <PerformanceMonitor
         onDecline={() => {
           setDpr([1, 1]);
-          setHighQuality(false);
-        }}
-        onIncline={() => {
-          setDpr([1, 2]);
-          setHighQuality(true);
         }}
       />
-      <SceneRig highQuality={highQuality} isMobile={isMobile} />
-      {highQuality && (
+      <SceneRig isMobile={isMobile} />
+      {!isMobile && (
         <EffectComposer multisampling={0}>
           <Bloom
             mipmapBlur
+            levels={4}
+            resolutionScale={0.5}
             luminanceThreshold={1.1}
             intensity={0.38}
           />

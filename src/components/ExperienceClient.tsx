@@ -42,15 +42,23 @@ export default function ExperienceClient() {
     window.addEventListener("resize", syncEnv, { passive: true });
 
     const lenis = new Lenis({
-      duration: 1.2,
+      duration: 0.95,
+      wheelMultiplier: 0.95,
       easing: (t) => Math.min(1, 1.001 - Math.pow(2, -10 * t)),
       smoothWheel: !scrollStore.reducedMotion,
-      touchMultiplier: 1.4,
+      touchMultiplier: 1.35,
     });
     lenisRef.current = lenis;
 
+    const syncScrollProgress = (progress: number) => {
+      const p = Math.max(0, Math.min(1, progress));
+      scrollStore.progress = p;
+      updateDiscreteScrollFlags(p);
+    };
+
     lenis.on("scroll", (e: Lenis) => {
       scrollStore.velocity = Math.max(-40, Math.min(40, e.velocity));
+      syncScrollProgress(e.progress);
       ScrollTrigger.update();
     });
 
@@ -65,11 +73,9 @@ export default function ExperienceClient() {
       start: "top top",
       end: "bottom bottom",
       scrub: true,
-      onUpdate: (self) => {
-        scrollStore.progress = self.progress;
-        updateDiscreteScrollFlags(self.progress);
-      },
     });
+
+    syncScrollProgress(lenis.progress);
 
     const handlePointerMove = (e: PointerEvent) => {
       if (scrollStore.isTouchDevice) return;

@@ -25,7 +25,7 @@ export interface PerfumeBottleHandle {
 }
 
 interface PerfumeBottleProps {
-  highQuality: boolean;
+  highQuality?: boolean;
 }
 
 const LIQUID_VERTEX_SHADER = /* glsl */ `
@@ -410,7 +410,7 @@ function createLiquidGeometry(width: number, height: number, depth: number): THR
 }
 
 const PerfumeBottle = forwardRef<PerfumeBottleHandle, PerfumeBottleProps>(
-  function PerfumeBottle({ highQuality }, ref) {
+  function PerfumeBottle(_props, ref) {
     const rootGroupRef = useRef<THREE.Group>(null);
     const bottleGroupRef = useRef<THREE.Group>(null);
     const capGroupRef = useRef<THREE.Group>(null);
@@ -708,21 +708,20 @@ const PerfumeBottle = forwardRef<PerfumeBottleHandle, PerfumeBottleProps>(
             <MeshTransmissionMaterial
               ior={1.52}
               thickness={1.4}
-              chromaticAberration={0.035}
+              chromaticAberration={0.03}
               roughness={0.04}
               transmission={1}
-              resolution={highQuality ? 512 : 256}
-              samples={highQuality ? 6 : 3}
-              anisotropy={0.15}
-              distortion={0.06}
-              distortionScale={0.2}
-              temporalDistortion={0.04}
+              resolution={256}
+              samples={4}
+              anisotropy={0.1}
+              distortion={0.02}
+              distortionScale={0.15}
+              temporalDistortion={0}
               clearcoat={1}
               clearcoatRoughness={0.03}
               attenuationColor="#FFF4E4"
               attenuationDistance={3.2}
-              backside
-              backsideThickness={0.5}
+              backside={false}
               color="#FFFFFF"
             />
           </mesh>
